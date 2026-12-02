@@ -18,16 +18,13 @@ jobs:
       - name: Build
         env:
           HERDR_REF: ${{ inputs.herdr_ref }}
-        run: bash build.sh 2>&1 | tee build.log
+        run: bash build.sh
       - name: Smoke launch and snapshot
-        run: bash smoke.sh 2>&1 | tee smoke.log
-      - name: Upload build output and logs
+        run: bash smoke.sh
+      - name: Upload build output
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: herdr-macos-intel
-          path: |
-            artifacts/
-            build.log
-            smoke.log
+          path: artifacts/
           if-no-files-found: warn
