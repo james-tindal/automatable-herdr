@@ -1,0 +1,37 @@
+#!/usr/bin/env bash
+set -euo pipefail
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+WORK="$(mktemp -d "${TMPDIR:-/tmp}/herdwright-build.XXXXXX")"
+trap 'rm -rf "$WORK"' EXIT
+HERDR_REF="${HERDR_REF:-9a9ae13d998e6ed74c76e8eb13bdeb2e1420f50c}"
+AGENT_REF="${AGENT_REF:-c9b8b6328877755685e1233b3770f78a68f2a5d1}"
+WORK_DIR="$WORK" HERDR_REF="$HERDR_REF" AGENT_REF="$AGENT_REF" bash "$ROOT/check-patches.sh"
+HERDR="$WORK/herdr"
+# Integrate the published agent backend without replacing Herdr's vendored GPUI.
+# All edits are exact-match checked; upstream drift is a hard failure.
+python3 - "$HERDR/Cargo.toml" "$AGENT_REF" <<'PY'
+import pathlib, sys
+cargo = pathlib.Path(sys.argv[1])
+s = cargo.read_text()
+needle = '[dependencies]\n'
+if s.count(needle) != 1: raise SystemExit('Expected one [dependencies] section')
+if 'gpui-agent' in s: raise SystemExit('gpui-agent integration already exists; refusing ambiguous edit')
+s = s.replace(needle, needle + 'gpui-agent = { git = "https://github.com/wsp-labs/gpui-agent", rev = "' + sys.argv[2] + '", optional = true, default-features = false, features = ["gpui-pre-0-3-9"] }\n', 1)
+s = s.replace('[dependencies]\n', '[features]\ndefault = []\nagent = ["dep:gpui-agent", "gpui/test-support"]\n\n[dependencies]\n', 1)
+cargo.write_text(s)
+main = cargo.parent / 'src/main.rs'
+t = main.read_text()
+needle = '        .run(move |cx| {\n'
+if t.count(needle) != 1: raise SystemExit('Expected one application run callback')
+t = t.replace(needle, needle + '            #[cfg(feature = "agent")]\n            gpui_agent::init(cx);\n', 1)
+main.write_text(t)
+PY
+cd "$HERDR"
+rustup toolchain install 1.98.1 --profile minimal
+rustup component add rustfmt clippy --toolchain 1.98.1
+export RUSTUP_TOOLCHAIN=1.98.1
+cargo build --release --features agent
+cargo install --locked --git https://github.com/wsp-labs/gpui-agent --rev "$AGENT_REF" gpui-agent-cli --root "$WORK/agent-install"
+mkdir -p "$ROOT/artifacts"
+cp target/release/herdr-app "$ROOT/artifacts/herdr-app"
+cp "$WORK/agent-install/bin/gpui-agent" "$ROOT/artifacts/gpui-agent"
