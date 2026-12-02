@@ -7,16 +7,22 @@ HERDR_REF="${HERDR_REF:-9a9ae13d998e6ed74c76e8eb13bdeb2e1420f50c}"
 AGENT_REF="${AGENT_REF:-c9b8b6328877755685e1233b3770f78a68f2a5d1}"
 WORK_DIR="$WORK" HERDR_REF="$HERDR_REF" AGENT_REF="$AGENT_REF" bash "$ROOT/check-patches.sh"
 HERDR="$WORK/herdr"
+AGENT="$WORK/gpui-agent"
 # Integrate the published agent backend without replacing Herdr's vendored GPUI.
 # All edits are exact-match checked; upstream drift is a hard failure.
-python3 - "$HERDR/Cargo.toml" "$AGENT_REF" <<'PY'
+python3 - "$HERDR/Cargo.toml" "$AGENT" <<'PY'
 import pathlib, sys
 cargo = pathlib.Path(sys.argv[1])
+agent = pathlib.Path(sys.argv[2])
+manifest = agent / 'gpui/Cargo.toml'
+s = manifest.read_text()
+if s.count('version = "=0.3.9"') != 3: raise SystemExit('Expected three gpui-agent GPUI version requirements')
+manifest.write_text(s.replace('version = "=0.3.9"', 'version = "=0.3.8"'))
 s = cargo.read_text()
 needle = '[dependencies]\n'
 if s.count(needle) != 1: raise SystemExit('Expected one [dependencies] section')
 if 'gpui-agent' in s: raise SystemExit('gpui-agent integration already exists; refusing ambiguous edit')
-s = s.replace(needle, needle + 'gpui-agent = { git = "https://github.com/wsp-labs/gpui-agent", rev = "' + sys.argv[2] + '", optional = true, default-features = false, features = ["gpui-pre-0-3-9"] }\n', 1)
+s = s.replace(needle, needle + 'gpui-agent = { path = "' + (agent / 'gpui/gpui-agent').as_posix() + '", optional = true, default-features = false, features = ["gpui-pre-0-3-9"] }\n', 1)
 s = s.replace('[dependencies]\n', '[features]\ndefault = []\nagent = ["dep:gpui-agent", "gpui/test-support"]\n\n[dependencies]\n', 1)
 cargo.write_text(s)
 main = cargo.parent / 'src/main.rs'
