@@ -37,3 +37,15 @@
  @@ -884,6 +884,7 @@ pub struct App {
       pub(crate) layout_id_buffer: Vec<LayoutId>, // We recycle this memory across layout requests.
       pub(crate) propagate_event: bool,
+--- a/gpui/gpui-agent/src/lib.rs
++++ b/gpui/gpui-agent/src/lib.rs
+@@ -507,6 +507,10 @@
+         },
+         key,
+         key_char: Some(c.to_string()),
++        #[cfg(target_os = "macos")]
++        unshifted_key: None,
++        #[cfg(target_os = "macos")]
++        option_side: None,
+     }
+ }
