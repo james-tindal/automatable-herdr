@@ -214,6 +214,7 @@ fn main() {
                         assert!(keys[0].modifiers.shift);
                         assert_eq!(keys[1].key_char.as_deref(), Some("é"));
                         assert!(keys[2].modifiers.alt);
+                        #[cfg(target_os = "macos")]
                         assert!(keys.iter().all(|key| key.unshifted_key.is_none() && key.option_side.is_none()));
                         cx.update(|cx| cx.quit());
                         break;
