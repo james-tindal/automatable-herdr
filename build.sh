@@ -32,16 +32,53 @@ if t.count(needle) != 1: raise SystemExit('Expected one application run callback
 t = t.replace(needle, needle + '            #[cfg(feature = "agent")]\n            gpui_agent::init(cx);\n', 1)
 main.write_text(t)
 PY
+cp "$ROOT/tests/agent_integration.rs" "$HERDR/tests/agent_integration.rs"
+cat >> "$HERDR/Cargo.toml" <<'EOF'
+
+[[test]]
+name = "agent_integration"
+path = "tests/agent_integration.rs"
+harness = false
+required-features = ["agent"]
+EOF
 cd "$HERDR"
 rustup toolchain install 1.98.1 --profile minimal
 rustup component add rustfmt clippy --toolchain 1.98.1
 export RUSTUP_TOOLCHAIN=1.98.1
+cargo metadata --format-version 1 > /dev/null
+python3 - <<'PY'
+import hashlib, json, pathlib, subprocess, tomllib
+root = pathlib.Path('.')
+metadata = json.loads(subprocess.check_output(['cargo', 'metadata', '--no-deps', '--format-version', '1', '--locked']))
+workspace = {pkg['name'] for pkg in metadata['packages'] if pkg['id'] in metadata['workspace_members']}
+lock = tomllib.loads(root.joinpath('Cargo.lock').read_text())
+packages = sorted('\t'.join([pkg['name'], pkg['version'], pkg.get('source', ''), pkg.get('checksum', '')]) for pkg in lock['package'] if 'source' in pkg or pkg['name'] not in workspace)
+manifest = root.joinpath('Cargo.toml').read_text().replace('\r\n', '\n')
+in_package = False
+lines = []
+for line in manifest.split('\n'):
+    if line.startswith('['): in_package = line == '[package]'
+    lines.append('version = "<workspace version>"' if in_package and line.startswith('version = ') else line)
+notices = root / 'THIRD-PARTY-NOTICES'
+text = notices.read_text()
+for name, content in [('Cargo.lock', '\n'.join(packages)), ('Cargo.toml', '\n'.join(lines))]:
+    prefix = 'Input-SHA256: '
+    matches = [line for line in text.splitlines() if line.startswith(prefix) and line.endswith(' ' + name)]
+    if len(matches) != 1: raise SystemExit(f'Expected one notice fingerprint for {name}')
+    text = text.replace(matches[0], f'{prefix}{hashlib.sha256(content.encode()).hexdigest()} {name}')
+notices.write_text(text)
+PY
+printf '\n----------------------------------------------------------------------\ngpui-agent and gpui-agent-protocol\nhttps://github.com/wsp-labs/gpui-agent\n\n' >> THIRD-PARTY-NOTICES
+cat "$AGENT/LICENSE" >> THIRD-PARTY-NOTICES
 only=()
 for t in tests/*.rs; do
   name=$(basename "$t" .rs)
-  [ "$name" = shot_pixels ] || only+=(--test "$name")
+  case "$name" in shot_pixels|agent_integration) ;; *) only+=(--test "$name") ;; esac
 done
 only+=(--bins)
+if [ "$(uname -s)" = Darwin ]; then
+  cargo test --config 'profile.dev.package."*".opt-level=0' --features agent --test agent_integration
+fi
 cargo test --config 'profile.dev.package."*".opt-level=0' --features agent "${only[@]}"
 if [ "$(uname -s)" = Darwin ]; then
   HERDR_SHOT_NATIVE_TEST=1 cargo test --config 'profile.dev.package."*".opt-level=0' --features agent --test shot_pixels
