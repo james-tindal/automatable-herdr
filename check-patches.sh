@@ -45,4 +45,7 @@ for file in "${patches[@]}"; do
   echo "Applying $name to $target"
   patch -f -F 0 -p1 -d "$target" < "$file"
 done
+if [[ "$herdr_commit" == 9a9ae13d998e6ed74c76e8eb13bdeb2e1420f50c ]]; then
+  patch -f -F 0 -p1 -d "$WORK/herdr/vendor/gpui-pre" < "$ROOT/patches/v0.1.18/gpui.patch"
+fi
 echo 'All agent patches applied successfully.'

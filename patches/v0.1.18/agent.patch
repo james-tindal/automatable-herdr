@@ -1,6 +1,6 @@
 --- a/patches/gpui-pre-0.3.9/gpui-pre-0.3.9.patch
 +++ b/patches/gpui-pre-0.3.9/gpui-pre-0.3.9.patch
-@@ -2,27 +2,15 @@
+@@ -2,27 +2,6 @@
  index cdbd559..6a0e6f9 100644
  --- a/src/app.rs
  +++ b/src/app.rs
@@ -25,15 +25,6 @@
 -     colors::{Colors, GlobalColors},
 -     hash, init_app_menus,
 - };
-+@@ -48,7 +48,7 @@
-+     AnyWindowHandle, AppContext, Arena, ArenaBox, Asset, AssetSource, BackgroundExecutor, Bounds,
-+     ClipboardItem, ClipboardReadError, CursorStyle, DispatchPhase, DisplayId, EventEmitter,
-+     ExternalDragPayload, FocusHandle, FocusMap, ForegroundExecutor, Global, KeyBinding, KeyContext,
-+-    Keymap, Keystroke, LayoutId, Menu, MenuItem, MissingGlyph, OwnedMenu, PathPromptOptions,
-++    Keymap, Keystroke, LayoutId, Menu, MenuItem, MissingGlyph, OwnedMenu, PathPrompt, PathPromptOptions,
-+     Pixels, Platform, PlatformDisplay, PlatformKeyboardLayout, PlatformKeyboardMapper, Point,
-+     Priority, PromptBuilder, PromptButton, PromptHandle, PromptLevel, Render, RenderImage,
-+     RenderablePromptHandle, Reservation, ScreenCaptureSource, SharedString, SubscriberSet,
  @@ -884,6 +884,7 @@ pub struct App {
       pub(crate) layout_id_buffer: Vec<LayoutId>, // We recycle this memory across layout requests.
       pub(crate) propagate_event: bool,
