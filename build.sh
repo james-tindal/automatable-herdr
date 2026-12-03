@@ -47,12 +47,22 @@ rustup component add rustfmt clippy --toolchain 1.98.1
 export RUSTUP_TOOLCHAIN=1.98.1
 cargo metadata --format-version 1 > /dev/null
 python3 - <<'PY'
-import hashlib, json, pathlib, subprocess, tomllib
+import hashlib, json, pathlib, subprocess
 root = pathlib.Path('.')
 metadata = json.loads(subprocess.check_output(['cargo', 'metadata', '--no-deps', '--format-version', '1', '--locked']))
 workspace = {pkg['name'] for pkg in metadata['packages'] if pkg['id'] in metadata['workspace_members']}
-lock = tomllib.loads(root.joinpath('Cargo.lock').read_text())
-packages = sorted('\t'.join([pkg['name'], pkg['version'], pkg.get('source', ''), pkg.get('checksum', '')]) for pkg in lock['package'] if 'source' in pkg or pkg['name'] not in workspace)
+packages = []
+for block in root.joinpath('Cargo.lock').read_text().split('[[package]]')[1:]:
+    fields = {}
+    for line in block.splitlines():
+        for key in ('name', 'version', 'source', 'checksum'):
+            prefix = key + ' = "'
+            if line.startswith(prefix) and line.endswith('"') and key not in fields:
+                fields[key] = line[len(prefix):-1]
+    name = fields['name']
+    if fields.get('source', '') or name not in workspace:
+        packages.append('\t'.join([name, fields['version'], fields.get('source', ''), fields.get('checksum', '')]))
+packages.sort()
 manifest = root.joinpath('Cargo.toml').read_text().replace('\r\n', '\n')
 in_package = False
 lines = []

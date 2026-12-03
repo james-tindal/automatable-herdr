@@ -18,6 +18,8 @@ jobs:
             platform: macos-arm
           - runner: ubuntu-22.04
             platform: linux-x86_64
+          - runner: ubuntu-22.04-arm
+            platform: linux-aarch64
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v4
