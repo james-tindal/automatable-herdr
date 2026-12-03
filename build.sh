@@ -70,21 +70,20 @@ notices.write_text(text)
 PY
 printf '\n----------------------------------------------------------------------\ngpui-agent and gpui-agent-protocol\nhttps://github.com/wsp-labs/gpui-agent\n\n' >> THIRD-PARTY-NOTICES
 cat "$AGENT/LICENSE" >> THIRD-PARTY-NOTICES
-only=()
-for t in tests/*.rs; do
-  name=$(basename "$t" .rs)
-  case "$name" in shot_pixels|agent_integration) ;; *) only+=(--test "$name") ;; esac
-done
-only+=(--bins)
+cargo test --locked --config 'profile.dev.package."*".opt-level=0' --features agent --no-run
 if [ "$(uname -s)" = Darwin ]; then
-  cargo test --config 'profile.dev.package."*".opt-level=0' --features agent --test agent_integration
-fi
-cargo test --config 'profile.dev.package."*".opt-level=0' --features agent "${only[@]}"
-if [ "$(uname -s)" = Darwin ]; then
-  HERDR_SHOT_NATIVE_TEST=1 cargo test --config 'profile.dev.package."*".opt-level=0' --features agent --test shot_pixels
+  only=()
+  for t in tests/*.rs; do
+    name=$(basename "$t" .rs)
+    [ "$name" = shot_pixels ] || only+=(--test "$name")
+  done
+  only+=(--bins)
+  cargo test --locked --config 'profile.dev.package."*".opt-level=0' --features agent "${only[@]}"
+  HERDR_SHOT_NATIVE_TEST=1 cargo test --locked --config 'profile.dev.package."*".opt-level=0' --features agent --test shot_pixels
+else
+  cargo test --locked --config 'profile.dev.package."*".opt-level=0' --features agent -- --test-threads 4
 fi
 cargo build --release --features agent
-cargo install --locked --git https://github.com/wsp-labs/gpui-agent --rev "$AGENT_REF" gpui-agent-cli --root "$WORK/agent-install"
 mkdir -p "$ROOT/artifacts"
 cp target/release/herdr-app "$ROOT/artifacts/herdr-app"
-cp "$WORK/agent-install/bin/gpui-agent" "$ROOT/artifacts/gpui-agent"
+bash "$ROOT/smoke.sh"
