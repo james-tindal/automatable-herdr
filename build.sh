@@ -36,6 +36,16 @@ cd "$HERDR"
 rustup toolchain install 1.98.1 --profile minimal
 rustup component add rustfmt clippy --toolchain 1.98.1
 export RUSTUP_TOOLCHAIN=1.98.1
+only=()
+for t in tests/*.rs; do
+  name=$(basename "$t" .rs)
+  [ "$name" = shot_pixels ] || only+=(--test "$name")
+done
+only+=(--bins)
+cargo test --config 'profile.dev.package."*".opt-level=0' --features agent "${only[@]}"
+if [ "$(uname -s)" = Darwin ]; then
+  HERDR_SHOT_NATIVE_TEST=1 cargo test --config 'profile.dev.package."*".opt-level=0' --features agent --test shot_pixels
+fi
 cargo build --release --features agent
 cargo install --locked --git https://github.com/wsp-labs/gpui-agent --rev "$AGENT_REF" gpui-agent-cli --root "$WORK/agent-install"
 mkdir -p "$ROOT/artifacts"
