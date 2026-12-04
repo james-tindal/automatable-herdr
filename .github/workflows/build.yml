@@ -17,12 +17,19 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh run download 47378375024 -R "${GITHUB_REPOSITORY}" -n diagnostics-macos-x64 -D artifacts
-          chmod +x artifacts/herdr-app
+          gh release download gpui-agent-cli-0.1.0 -R "${GITHUB_REPOSITORY}" -p gpui-agent-cli-0.1.0-macos-x64 -D artifacts
+          chmod +x artifacts/herdr-app artifacts/gpui-agent-cli-0.1.0-macos-x64
+          shasum -a 256 artifacts/herdr-app artifacts/gpui-agent-cli-0.1.0-macos-x64
+          sw_vers
+          uname -a
       - name: Probe socket startup and request timing
         env:
           APP: artifacts/herdr-app
-          REPEATS: 3
-        run: python3 scripts/socket-diagnostic.py | tee socket-diagnostic.jsonl
+          REPEATS: 30
+          CLI: artifacts/gpui-agent-cli-0.1.0-macos-x64
+        run: |
+          set -o pipefail
+          python3 scripts/socket-diagnostic.py | tee socket-diagnostic.jsonl
       - name: Upload socket diagnostics
         if: always()
         uses: actions/upload-artifact@v4
@@ -31,6 +38,7 @@ jobs:
           path: socket-diagnostic.jsonl
           if-no-files-found: warn
   prepare:
+    if: ${{ false }}
     runs-on: ubuntu-22.04
     outputs:
       commit: ${{ steps.prepare.outputs.commit }}
@@ -44,6 +52,7 @@ jobs:
           TARGET_COMMIT: ${{ github.sha }}
         run: bash scripts/check-release.sh
   build:
+    if: ${{ false }}
     needs: prepare
     strategy:
       fail-fast: false
@@ -109,6 +118,7 @@ jobs:
           if-no-files-found: error
 
   release:
+    if: ${{ false }}
     needs: [prepare, build]
     runs-on: ubuntu-22.04
     permissions:
