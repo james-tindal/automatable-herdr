@@ -1,17 +1,31 @@
 name: build
 on:
   workflow_dispatch:
-    inputs:
-      herdr_ref:
-        description: Herdr release tag or commit
-        required: false
-        default: 9a9ae13d998e6ed74c76e8eb13bdeb2e1420f50c
 permissions:
   contents: read
   id-token: write
   attestations: write
 jobs:
+  prepare:
+    runs-on: ubuntu-22.04
+    outputs:
+      commit: ${{ steps.prepare.outputs.commit }}
+    steps:
+      - name: Check release
+        id: prepare
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TARGET_COMMIT: ${{ github.sha }}
+        run: |
+          gh release list --json tagName --limit 1000 --jq '.[].tagName' > releases.txt
+          if grep -Fxq 'herdr-app-0.1.18-gpui-agent-0.1.0' releases.txt; then
+            echo 'Release already exists' >&2
+            exit 1
+          fi
+          echo "commit=$TARGET_COMMIT" >> "$GITHUB_OUTPUT"
   build:
+    needs: prepare
     strategy:
       fail-fast: false
       matrix:
@@ -37,8 +51,6 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y pkg-config clang libclang-dev libxcb1-dev libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libvulkan-dev mesa-vulkan-drivers libfontconfig-dev libfreetype-dev xvfb
       - name: Build
-        env:
-          HERDR_REF: ${{ inputs.herdr_ref }}
         run: |
           if [ "$RUNNER_OS" = Linux ]; then
             xvfb-run -a bash build.sh
@@ -48,13 +60,77 @@ jobs:
       - name: Name build output
         run: cp artifacts/herdr-app artifacts/herdr-${{ matrix.platform }}
       - name: Attest build output
+        id: attest
         uses: actions/attest@v4
         with:
           subject-path: artifacts/herdr-${{ matrix.platform }}
+      - name: Save attestation link
+        env:
+          ATTESTATION_URL: ${{ steps.attest.outputs.attestation-url }}
+        run: |
+          mkdir -p attestations
+          printf -- '- [%s](%s)\n' '${{ matrix.platform }}' "$ATTESTATION_URL" > attestations/${{ matrix.platform }}.md
       - name: Upload build output
-        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: herdr-${{ matrix.platform }}
           path: artifacts/herdr-${{ matrix.platform }}
-          if-no-files-found: warn
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: attestation-${{ matrix.platform }}
+          path: attestations/
+          if-no-files-found: error
+
+  release:
+    needs: [prepare, build]
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: herdr-macos-x64
+          path: dist
+      - uses: actions/download-artifact@v4
+        with:
+          name: herdr-macos-arm64
+          path: dist
+      - uses: actions/download-artifact@v4
+        with:
+          name: herdr-linux-x64
+          path: dist
+      - uses: actions/download-artifact@v4
+        with:
+          name: herdr-linux-arm64
+          path: dist
+      - uses: actions/download-artifact@v4
+        with:
+          name: attestation-macos-x64
+          path: attestations
+      - uses: actions/download-artifact@v4
+        with:
+          name: attestation-macos-arm64
+          path: attestations
+      - uses: actions/download-artifact@v4
+        with:
+          name: attestation-linux-x64
+          path: attestations
+      - uses: actions/download-artifact@v4
+        with:
+          name: attestation-linux-arm64
+          path: attestations
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TARGET_COMMIT: ${{ needs.prepare.outputs.commit }}
+        run: |
+          printf 'Build provenance attestations:\n\n' > release-notes.md
+          cat attestations/*.md >> release-notes.md
+          if gh api "repos/$GH_REPO/git/ref/tags/herdr-app-0.1.18-gpui-agent-0.1.0" > /dev/null; then
+            gh api --method PATCH "repos/$GH_REPO/git/refs/tags/herdr-app-0.1.18-gpui-agent-0.1.0" -f sha="$TARGET_COMMIT" -F force=true
+          else
+            gh api --method POST "repos/$GH_REPO/git/refs" -f ref=refs/tags/herdr-app-0.1.18-gpui-agent-0.1.0 -f sha="$TARGET_COMMIT"
+          fi
+          gh release create herdr-app-0.1.18-gpui-agent-0.1.0 dist/* --target "$TARGET_COMMIT" --title herdr-app-0.1.18-gpui-agent-0.1.0 --notes-file release-notes.md --latest
