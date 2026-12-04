@@ -6,6 +6,10 @@ on:
         description: Herdr release tag or commit
         required: false
         default: 9a9ae13d998e6ed74c76e8eb13bdeb2e1420f50c
+permissions:
+  contents: read
+  id-token: write
+  attestations: write
 jobs:
   build:
     strategy:
@@ -43,6 +47,10 @@ jobs:
           fi
       - name: Name build output
         run: cp artifacts/herdr-app artifacts/herdr-${{ matrix.platform }}
+      - name: Attest build output
+        uses: actions/attest@v4
+        with:
+          subject-path: artifacts/herdr-${{ matrix.platform }}
       - name: Upload build output
         if: always()
         uses: actions/upload-artifact@v4
