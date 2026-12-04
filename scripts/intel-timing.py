@@ -5,6 +5,7 @@ import pathlib
 import socket
 import subprocess
 import tempfile
+import threading
 import time
 
 APP = str(pathlib.Path('artifacts/herdr-app').resolve())
@@ -24,6 +25,20 @@ with open('intel-timing.jsonl', 'w', buffering=1) as output:
                 record = {'iteration': iteration, 'case': case, 'start_wall_ns': wall_start}
                 with open(log_path, 'w+') as log:
                     process = subprocess.Popen([APP], env=env, stdout=log, stderr=subprocess.STDOUT)
+                    completed = threading.Event()
+                    def capture_stall():
+                        if completed.wait(5):
+                            return
+                        record['stall_sample_started_ms'] = (time.monotonic_ns() - started) / 1e6
+                        try:
+                            sample = subprocess.run(['sample', str(process.pid), '2', '10'], capture_output=True, text=True, timeout=15)
+                            record['sample_returncode'] = sample.returncode
+                            record['sample_stdout'] = sample.stdout
+                            record['sample_stderr'] = sample.stderr
+                        except Exception as error:
+                            record['sample_error'] = repr(error)
+                    sampler = threading.Thread(target=capture_stall)
+                    sampler.start()
                     try:
                         deadline = time.monotonic() + 90
                         while not os.path.exists(socket_path):
@@ -63,6 +78,8 @@ with open('intel-timing.jsonl', 'w', buffering=1) as output:
                     except Exception as error:
                         record['error'] = repr(error)
                     finally:
+                        completed.set()
+                        sampler.join()
                         if process.poll() is None:
                             process.terminate()
                         try:

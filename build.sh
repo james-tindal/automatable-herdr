@@ -33,6 +33,21 @@ t = t.replace(needle, needle + '            #[cfg(feature = "agent")]\n         
 needle = '            match core {\n                Ok(core) => open_main(core, requests, cx),\n                Err(need) => setup::open(need, requests, cx),\n            }'
 if t.count(needle) != 1: raise SystemExit('Expected one startup callback end')
 t = t.replace(needle, needle + '\n            eprintln!("HERDR_TIMING startup_callback_end {:?}", std::time::SystemTime::now());', 1)
+for marker, anchor in [
+    ('startup_begin', '            #[cfg(feature = "agent")]\n            gpui_agent::init(cx);'),
+    ('agent_initialized', '            let fonts = settings::BUNDLED_FONTS'),
+    ('fonts_added', '            settings::note_fonts(cx.text_system().all_font_names());'),
+    ('font_names_noted', '            settings::load_home_fonts(cx);'),
+    ('home_fonts_loaded', '            mods::init(cx);'),
+    ('mods_initialized', '            // Not restarted for it: the update goes in when the app quits.'),
+    ('quit_handler_registered', '            #[cfg(target_os = "macos")]\n            macos::init(cx);'),
+    ('macos_initialized', '            if fresh {'),
+    ('fresh_settings_complete', '            let requests = mods::install_policy();'),
+    ('policy_installed', '            if let Some(tx) = mods::request_sender() {'),
+    ('control_initialized', '            match core {'),
+]:
+    if t.count(anchor) != 1: raise SystemExit(f'Expected one startup anchor: {anchor!r}')
+    t = t.replace(anchor, f'            eprintln!("HERDR_TIMING {marker} {{:?}}", std::time::SystemTime::now());\n' + anchor, 1)
 main.write_text(t)
 source = agent / 'gpui/gpui-agent/src/lib.rs'
 t = source.read_text()
