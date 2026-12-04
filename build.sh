@@ -30,7 +30,21 @@ t = main.read_text()
 needle = '        .run(move |cx| {\n'
 if t.count(needle) != 1: raise SystemExit('Expected one application run callback')
 t = t.replace(needle, needle + '            #[cfg(feature = "agent")]\n            gpui_agent::init(cx);\n', 1)
+needle = '            match core {\n                Ok(core) => open_main(core, requests, cx),\n                Err(need) => setup::open(need, requests, cx),\n            }'
+if t.count(needle) != 1: raise SystemExit('Expected one startup callback end')
+t = t.replace(needle, needle + '\n            eprintln!("HERDR_TIMING startup_callback_end {:?}", std::time::SystemTime::now());', 1)
 main.write_text(t)
+source = agent / 'gpui/gpui-agent/src/lib.rs'
+t = source.read_text()
+def insert(old, new):
+    global t
+    if t.count(old) != 1: raise SystemExit(f'Expected one instrumentation anchor: {old!r}')
+    t = t.replace(old, new, 1)
+insert('    std::thread::Builder::new()\n        .name("gpui-agent".into())', '    eprintln!("HERDR_TIMING socket_bound {:?}", std::time::SystemTime::now());\n    std::thread::Builder::new()\n        .name("gpui-agent".into())')
+insert('    cx.spawn(async move |cx| {\n        while let Ok((request, reply)) = receiver.recv().await {\n            let response = cx.update(|cx| handle(request, cx));\n            reply.send(response).ok();', '    cx.spawn(async move |cx| {\n        eprintln!("HERDR_TIMING gpui_ready {:?}", std::time::SystemTime::now());\n        while let Ok((request, reply)) = receiver.recv().await {\n            eprintln!("HERDR_TIMING handle_start {:?}", std::time::SystemTime::now());\n            let response = cx.update(|cx| handle(request, cx));\n            eprintln!("HERDR_TIMING handle_end {:?}", std::time::SystemTime::now());\n            reply.send(response).ok();')
+insert('            Ok(request) => {\n                let (reply, answer) = mpsc::channel();', '            Ok(request) => {\n                eprintln!("HERDR_TIMING request_received {:?}", std::time::SystemTime::now());\n                let (reply, answer) = mpsc::channel();')
+insert('        if writer.write_all(text.as_bytes()).is_err() {\n            return;\n        }', '        if writer.write_all(text.as_bytes()).is_err() {\n            return;\n        }\n        eprintln!("HERDR_TIMING response_sent {:?}", std::time::SystemTime::now());')
+source.write_text(t)
 PY
 cp "$ROOT/tests/agent_integration.rs" "$HERDR/tests/agent_integration.rs"
 cat >> "$HERDR/Cargo.toml" <<'EOF'
@@ -80,20 +94,7 @@ notices.write_text(text)
 PY
 printf '\n----------------------------------------------------------------------\ngpui-agent and gpui-agent-protocol\nhttps://github.com/wsp-labs/gpui-agent\n\n' >> THIRD-PARTY-NOTICES
 cat "$AGENT/LICENSE" >> THIRD-PARTY-NOTICES
-cargo test --locked --config 'profile.dev.package."*".opt-level=0' --features agent --no-run
-if [ "$(uname -s)" = Darwin ]; then
-  only=()
-  for t in tests/*.rs; do
-    name=$(basename "$t" .rs)
-    [ "$name" = shot_pixels ] || only+=(--test "$name")
-  done
-  only+=(--bins)
-  cargo test --locked --config 'profile.dev.package."*".opt-level=0' --features agent "${only[@]}"
-  HERDR_SHOT_NATIVE_TEST=1 cargo test --locked --config 'profile.dev.package."*".opt-level=0' --features agent --test shot_pixels
-else
-  cargo test --locked --config 'profile.dev.package."*".opt-level=0' --features agent -- --test-threads 4
-fi
-cargo build --release --features agent
+cargo build --locked --release --features agent
 mkdir -p "$ROOT/artifacts"
 cp target/release/herdr-app "$ROOT/artifacts/herdr-app"
-bash "$ROOT/smoke.sh"
+shasum -a 256 "$ROOT/artifacts/herdr-app"

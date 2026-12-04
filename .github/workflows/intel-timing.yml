@@ -1,0 +1,36 @@
+name: intel timing diagnostic
+on:
+  push:
+    branches:
+      - diagnostic/intel-instrumentation
+permissions:
+  contents: read
+jobs:
+  intel-timing:
+    runs-on: macos-15-intel
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v4
+      - uses: mlugg/setup-zig@v2
+        with:
+          version: 0.16.0
+      - name: Record environment
+        run: |
+          sw_vers
+          uname -a
+          sysctl -n machdep.cpu.brand_string
+      - name: Build instrumented app
+        run: bash build.sh
+      - name: Measure startup and requests
+        env:
+          REPEATS: 300
+        run: python3 scripts/intel-timing.py
+      - name: Preserve timing data
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: intel-timing
+          path: |
+            intel-timing.jsonl
+            artifacts/herdr-app
+          if-no-files-found: warn
