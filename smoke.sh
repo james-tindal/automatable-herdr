@@ -2,23 +2,22 @@
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 APP="${APP:-$ROOT/artifacts/herdr-app}"
-LOG="${LOG:-$ROOT/smoke.log}"
 [[ -x "$APP" ]] || { echo "App is missing or not executable: $APP" >&2; exit 1; }
-python3 - "$APP" "$LOG" <<'PY'
+python3 - "$APP" <<'PY'
 import json, os, pathlib, socket, subprocess, sys, tempfile, time
 
-app, log = sys.argv[1:]
-with tempfile.TemporaryDirectory(prefix="herdr-smoke-") as work, open(log, "w") as output:
+app = sys.argv[1]
+with tempfile.TemporaryDirectory(prefix="herdr-smoke-") as work:
     path = str(pathlib.Path(work) / "agent.sock")
     env = dict(os.environ, GPUI_AGENT_SOCKET=path)
-    process = subprocess.Popen([app], env=env, stdout=output, stderr=subprocess.STDOUT)
+    process = subprocess.Popen([app], env=env)
     try:
         deadline = time.monotonic() + 60
         while not os.path.exists(path):
             if process.poll() is not None:
-                raise RuntimeError(f"Herdr exited during startup with status {process.returncode}; see {log}")
+                raise RuntimeError(f"Herdr exited during startup with status {process.returncode}")
             if time.monotonic() >= deadline:
-                raise TimeoutError(f"Herdr agent socket did not appear; see {log}")
+                raise TimeoutError("Herdr agent socket did not appear")
             time.sleep(0.1)
         with socket.socket(socket.AF_UNIX) as connection:
             connection.settimeout(10)
@@ -40,9 +39,9 @@ with tempfile.TemporaryDirectory(prefix="herdr-smoke-") as work, open(log, "w") 
                 if windows:
                     break
                 if process.poll() is not None:
-                    raise RuntimeError(f"Herdr exited during startup with status {process.returncode}; see {log}")
+                    raise RuntimeError(f"Herdr exited during startup with status {process.returncode}")
                 if time.monotonic() >= deadline:
-                    raise TimeoutError(f"Herdr did not open a window; see {log}")
+                    raise TimeoutError("Herdr did not open a window")
                 time.sleep(0.1)
             tree = request({"cmd": "tree", "window": windows[0]["window"]})
             if not isinstance(tree["nodes"], list) or not isinstance(tree["texts"], list):
