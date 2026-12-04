@@ -13,13 +13,13 @@ jobs:
       matrix:
         include:
           - runner: macos-15-intel
-            platform: macos-intel
+            platform: darwin-x64
           - runner: macos-15
-            platform: macos-arm
+            platform: darwin-arm64
           - runner: ubuntu-22.04
-            platform: linux-x86_64
+            platform: linux-x64
           - runner: ubuntu-22.04-arm
-            platform: linux-aarch64
+            platform: linux-arm64
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v4
