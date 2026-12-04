@@ -1,0 +1,61 @@
+name: release gpui-agent CLI
+
+on:
+  push:
+    tags:
+      - 'gpui-agent-cli-*'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15-intel
+            platform: darwin-x64
+          - runner: macos-15
+            platform: darwin-arm64
+          - runner: ubuntu-22.04
+            platform: linux-x64
+          - runner: ubuntu-22.04-arm
+            platform: linux-arm64
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: wsp-labs/gpui-agent
+          ref: c9b8b6328877755685e1233b3770f78a68f2a5d1
+      - name: Build CLI
+        run: cargo build --locked --release -p gpui-agent-cli
+      - name: Prepare artifact
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          mkdir -p dist
+          cp target/release/gpui-agent "dist/${RELEASE_TAG}-${{ matrix.platform }}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gpui-agent-${{ matrix.platform }}
+          path: dist/
+          if-no-files-found: error
+
+  release:
+    needs: build
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ github.ref_name }}
+          TARGET_COMMIT: ${{ github.sha }}
+        run: gh release create "$RELEASE_TAG" dist/* --target "$TARGET_COMMIT" --title "$RELEASE_TAG" --notes "gpui-agent CLI builds."
