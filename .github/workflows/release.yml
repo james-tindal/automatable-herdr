@@ -10,6 +10,10 @@ permissions:
 
 jobs:
   build:
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
     strategy:
       fail-fast: false
       matrix:
@@ -36,6 +40,10 @@ jobs:
         run: |
           mkdir -p dist
           cp target/release/gpui-agent "dist/${RELEASE_TAG}-${{ matrix.platform }}"
+      - name: Attest CLI
+        uses: actions/attest@v4
+        with:
+          subject-path: dist/*
       - uses: actions/upload-artifact@v4
         with:
           name: gpui-agent-${{ matrix.platform }}
