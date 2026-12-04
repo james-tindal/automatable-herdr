@@ -11,19 +11,14 @@ jobs:
     outputs:
       commit: ${{ steps.prepare.outputs.commit }}
     steps:
+      - uses: actions/checkout@v4
       - name: Check release
         id: prepare
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           TARGET_COMMIT: ${{ github.sha }}
-        run: |
-          gh release list --json tagName --limit 1000 --jq '.[].tagName' > releases.txt
-          if grep -Fxq 'herdr-app-0.1.18-gpui-agent-0.1.0' releases.txt; then
-            echo 'Release already exists' >&2
-            exit 1
-          fi
-          echo "commit=$TARGET_COMMIT" >> "$GITHUB_OUTPUT"
+        run: bash scripts/check-release.sh
   build:
     needs: prepare
     strategy:
@@ -88,6 +83,7 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           name: herdr-macos-x64
@@ -125,12 +121,4 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           TARGET_COMMIT: ${{ needs.prepare.outputs.commit }}
-        run: |
-          printf 'Build provenance attestations:\n\n' > release-notes.md
-          cat attestations/*.md >> release-notes.md
-          if gh api "repos/$GH_REPO/git/ref/tags/herdr-app-0.1.18-gpui-agent-0.1.0" > /dev/null; then
-            gh api --method PATCH "repos/$GH_REPO/git/refs/tags/herdr-app-0.1.18-gpui-agent-0.1.0" -f sha="$TARGET_COMMIT" -F force=true
-          else
-            gh api --method POST "repos/$GH_REPO/git/refs" -f ref=refs/tags/herdr-app-0.1.18-gpui-agent-0.1.0 -f sha="$TARGET_COMMIT"
-          fi
-          gh release create herdr-app-0.1.18-gpui-agent-0.1.0 dist/* --target "$TARGET_COMMIT" --title herdr-app-0.1.18-gpui-agent-0.1.0 --notes-file release-notes.md --latest
+        run: bash scripts/publish-release.sh
