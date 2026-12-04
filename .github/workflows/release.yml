@@ -41,13 +41,25 @@ jobs:
           mkdir -p dist
           cp target/release/gpui-agent "dist/${RELEASE_TAG}-${{ matrix.platform }}"
       - name: Attest CLI
+        id: attest
         uses: actions/attest@v4
         with:
           subject-path: dist/*
+      - name: Save attestation link
+        env:
+          ATTESTATION_URL: ${{ steps.attest.outputs.attestation-url }}
+        run: |
+          mkdir -p attestations
+          printf -- '- [%s](%s)\n' '${{ matrix.platform }}' "$ATTESTATION_URL" > attestations/${{ matrix.platform }}.md
       - uses: actions/upload-artifact@v4
         with:
           name: gpui-agent-${{ matrix.platform }}
           path: dist/
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: attestation-${{ matrix.platform }}
+          path: attestations/
           if-no-files-found: error
 
   release:
@@ -58,12 +70,43 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
+          name: gpui-agent-macos-x64
           path: dist
-          merge-multiple: true
+      - uses: actions/download-artifact@v4
+        with:
+          name: gpui-agent-macos-arm64
+          path: dist
+      - uses: actions/download-artifact@v4
+        with:
+          name: gpui-agent-linux-x64
+          path: dist
+      - uses: actions/download-artifact@v4
+        with:
+          name: gpui-agent-linux-arm64
+          path: dist
+      - uses: actions/download-artifact@v4
+        with:
+          name: attestation-macos-x64
+          path: attestations
+      - uses: actions/download-artifact@v4
+        with:
+          name: attestation-macos-arm64
+          path: attestations
+      - uses: actions/download-artifact@v4
+        with:
+          name: attestation-linux-x64
+          path: attestations
+      - uses: actions/download-artifact@v4
+        with:
+          name: attestation-linux-arm64
+          path: attestations
       - name: Publish release
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           RELEASE_TAG: ${{ github.ref_name }}
           TARGET_COMMIT: ${{ github.sha }}
-        run: gh release create "$RELEASE_TAG" dist/* --target "$TARGET_COMMIT" --title "$RELEASE_TAG" --notes "gpui-agent CLI builds."
+        run: |
+          printf 'Build provenance attestations:\n\n' > release-notes.md
+          cat attestations/*.md >> release-notes.md
+          gh release create "$RELEASE_TAG" dist/* --target "$TARGET_COMMIT" --title "$RELEASE_TAG" --notes-file release-notes.md
