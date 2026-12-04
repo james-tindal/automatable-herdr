@@ -9,7 +9,27 @@ permissions:
   contents: read
 
 jobs:
+  prepare:
+    runs-on: ubuntu-22.04
+    outputs:
+      commit: ${{ steps.prepare.outputs.commit }}
+    steps:
+      - name: Check release
+        id: prepare
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ github.ref_name }}
+          TARGET_COMMIT: ${{ github.sha }}
+        run: |
+          gh release list --json tagName --limit 1000 --jq '.[].tagName' > releases.txt
+          if grep -Fxq "$RELEASE_TAG" releases.txt; then
+            echo 'Release already exists' >&2
+            exit 1
+          fi
+          echo "commit=$TARGET_COMMIT" >> "$GITHUB_OUTPUT"
   build:
+    needs: prepare
     permissions:
       contents: read
       id-token: write
@@ -63,7 +83,7 @@ jobs:
           if-no-files-found: error
 
   release:
-    needs: build
+    needs: [prepare, build]
     runs-on: ubuntu-22.04
     permissions:
       contents: write
@@ -105,8 +125,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           RELEASE_TAG: ${{ github.ref_name }}
-          TARGET_COMMIT: ${{ github.sha }}
+          TARGET_COMMIT: ${{ needs.prepare.outputs.commit }}
         run: |
           printf 'Build provenance attestations:\n\n' > release-notes.md
           cat attestations/*.md >> release-notes.md
-          gh release create "$RELEASE_TAG" dist/* --target "$TARGET_COMMIT" --title "$RELEASE_TAG" --notes-file release-notes.md
+          gh api --method PATCH "repos/$GH_REPO/git/refs/tags/$RELEASE_TAG" -f sha="$TARGET_COMMIT" -F force=true
+          gh release create "$RELEASE_TAG" dist/* --target "$TARGET_COMMIT" --title "$RELEASE_TAG" --notes-file release-notes.md --latest=false
